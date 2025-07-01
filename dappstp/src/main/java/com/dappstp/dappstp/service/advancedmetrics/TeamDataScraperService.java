@@ -26,8 +26,6 @@ public class TeamDataScraperService {
 @EnableScrapingSession
     public TeamDataDto scrapeDataSummary(String teamUrl) {
         log.info("🚀 Iniciando scraping de resumen de estadísticas de equipo para: {}", teamUrl);
-        logger.info("🚀 Iniciando scraping de resumen de estadísticas de equipo para: {}", teamUrl) ;
-        
         try {
             ScrapingContext context = ScrapingContextHolder.getContext();
             WebDriver driver = context.getDriver();
@@ -43,6 +41,12 @@ public class TeamDataScraperService {
                 By.id("top-team-stats-summary-grid")
             ));
             log.debug("Tabla de estadísticas de resumen encontrada.");
+
+            // Extraer el nombre del equipo usando múltiples estrategias para mayor robustez.
+            String teamName = extractTeamName(driver, wait);
+            if (teamName == null || teamName.isBlank()) {
+                throw new ScrapingException("No se pudo extraer el nombre del equipo para " + teamUrl);
+            }
 
             // Localizar la fila de "Total / Promedio" de forma robusta usando XPath
             // Busca una fila (tr) que contenga un td con un strong cuyo texto sea exactamente 'Total / Promedio'
@@ -67,6 +71,7 @@ public class TeamDataScraperService {
             double rating = parseDoubleSafely(cells.get(8).getText());
 
             TeamDataDto statsDto = TeamDataDto.builder()
+                .teamName(teamName)
                 .apps(apps)
                 .goals(goals)
                 .shotsPerGame(shotsPerGame)
@@ -85,12 +90,54 @@ public class TeamDataScraperService {
             log.warn("No se pudo encontrar un elemento requerido en la tabla de estadísticas en {}: {}", teamUrl, e.getMessage());
             throw new ScrapingException("No se encontró la tabla de estadísticas o la fila de totales en la página para " + teamUrl, e);
         } catch (TimeoutException e) {
-            log.warn("Timeout esperando la tabla de estadísticas en {}: {}", teamUrl, e.getMessage());
-            throw new ScrapingException("No se pudo cargar la tabla de estadísticas a tiempo para " + teamUrl, e);
+            log.warn("Timeout esperando un elemento en {}: {}", teamUrl, e.getMessage());
+            throw new ScrapingException("No se pudo cargar un elemento a tiempo para " + teamUrl, e);
         } catch (Exception e) {
             log.error("Error general durante el scraping de estadísticas de equipo para {}: {}", teamUrl, e.getMessage(), e);
             throw new ScrapingException("Error general al obtener las estadísticas del equipo para " + teamUrl, e);
         }
+    }
+
+    /**
+     * Extrae el nombre del equipo utilizando múltiples estrategias para mayor robustez.
+     * @param driver La instancia de WebDriver.
+     * @param wait La instancia de WebDriverWait.
+     * @return El nombre del equipo o null si no se encuentra.
+     */
+    private String extractTeamName(WebDriver driver, WebDriverWait wait) {
+        // Estrategia 1: Desde el título de la página (muy robusto)
+        try {
+            String pageTitle = driver.getTitle();
+            // Ejemplo: "Rayo Vallecano Estadísticas de Jugador | WhoScored.com"
+            if (pageTitle != null && pageTitle.contains(" | WhoScored.com")) {
+                String name = pageTitle.split(" \\| WhoScored.com")[0]
+                                     .replace("Estadísticas de Jugador", "")
+                                     .replace("Player Statistics", "") // Para URLs en inglés
+                                     .trim();
+                if (!name.isEmpty()) {
+                    log.debug("Nombre del equipo extraído del título de la página: '{}'", name);
+                    return name;
+                }
+            }
+        } catch (Exception e) {
+            log.warn("No se pudo extraer el nombre del equipo del título de la página. Intentando otra estrategia.");
+        }
+
+        // Estrategia 2: Desde la etiqueta H1 (método anterior)
+        try {
+            WebElement teamNameElement = wait.until(ExpectedConditions.visibilityOfElementLocated(By.cssSelector("div.team-header-name h1")));
+            String name = teamNameElement.getText();
+            if (name != null && !name.isBlank()) {
+                log.debug("Nombre del equipo extraído de la etiqueta h1: '{}'", name);
+                return name;
+            }
+        } catch (Exception e) {
+            log.warn("No se pudo extraer el nombre del equipo de la etiqueta h1. Esta estrategia puede ser frágil.");
+        }
+
+        // Si todas las estrategias fallan
+        log.error("Todas las estrategias para extraer el nombre del equipo han fallado.");
+        return null;
     }
 
     /**

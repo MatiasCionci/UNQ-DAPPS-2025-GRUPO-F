@@ -27,6 +27,7 @@ public class AdvancedMetricsController {
         TeamDataDto stats = advancedMetricsService.scrapeTeamData(url);
         return ResponseEntity.ok(stats);
     }
+    
 
     /**
      * Endpoint para obtener las métricas avanzadas de un equipo desde una URL de WhoScored.

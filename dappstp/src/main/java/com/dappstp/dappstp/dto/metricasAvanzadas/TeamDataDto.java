@@ -9,6 +9,7 @@ import lombok.Data;
 @Data
 @Builder
 public class TeamDataDto {
+    private String teamName;
     private int apps;
     private int goals;
     private double shotsPerGame;
